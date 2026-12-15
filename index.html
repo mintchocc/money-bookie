@@ -600,15 +600,15 @@ function vMonth(){
     else if(t.dueDay&&(i>CUR||(i===CUR&&+t.dueDay>=day))) st=`<span class="st ${+t.dueDay-day<=7&&i===CUR?'due':'plan'}">${+t.dueDay-day<=7&&i===CUR?'Due':'Planned'} ${MN[i%12]} ${t.dueDay}</span>`;
     else st=t.dueDay||i<CUR?`<span class="st over">${t.dueDay?'Overdue':'Not paid'}</span>`:`<span class="st plan">This month</span>`;
     const used=0;
-    rows.push({sort:+t.dueDay||(t.group==='cards'?40:30),html:`<tr><th scope="row"><button class="ck" aria-pressed="${paid}" aria-label="${paid?'Undo paid':'Mark paid'}: ${esc(t.name)}" data-act="tick" data-id="${t.id}">${paid?'✓':''}</button>${esc(t.name)}</th><td class="n est">${fmt(p)}</td><td class="n"><input class="cin" inputmode="numeric" aria-label="Paid amount for ${esc(t.name)}" value="${paid?fmt(a):''}" placeholder="—" data-act="cin" data-id="${t.id}"></td><td>${st}</td></tr>`,p,a:paid?a:0});
+    rows.push({sort:+t.dueDay||(t.group==='cards'?40:30),html:`<tr><th scope="row"><button class="ck" aria-pressed="${paid}" aria-label="${paid?'Undo paid':'Mark paid'}: ${esc(t.name)}" data-act="tick" data-id="${t.id}">${paid?'✓':''}</button>${esc(t.name)}</th><td class="n est">${fmt(p)}</td><td class="n"><input class="cin" inputmode="decimal" data-money aria-label="Paid amount for ${esc(t.name)}" value="${paid?fmt(a):''}" placeholder="—" data-act="cin" data-id="${t.id}"></td><td>${st}</td></tr>`,p,a:paid?a:0});
   }
   for(const c of CARDS){const p=cardPlan(i,c.n);if(!p)continue;const v=stmtOf(i,c.n),so=0;
-    rows.push({sort:c.cut,html:`<tr><th scope="row"><button class="ck" aria-pressed="${v!=null}" aria-label="${v!=null?'Undo paid':'Mark paid'}: ${esc(c.n)} bill" data-act="stmt" data-c="${esc(c.n)}">${v!=null?'✓':''}</button>${esc(c.n)} bill</th><td class="n est">${fmt(p)}</td><td class="n"><input class="cin" inputmode="numeric" aria-label="Paid amount for ${esc(c.n)} bill" value="${v!=null?fmt(v):''}" placeholder="—" data-act="cin" data-c="${esc(c.n)}"></td><td>${v!=null?`<span class="st paid">✓ Paid</span>`:`<span class="st ${isCur&&c.cut-day<=7&&c.cut>=day?'due':'stmt'}">${isCur&&c.cut-day<=7&&c.cut>=day?'Due':'Bill'} ${MN[i%12]} ${c.cut}</span>`}</td></tr>`,p,a:v??0});
+    rows.push({sort:c.cut,html:`<tr><th scope="row"><button class="ck" aria-pressed="${v!=null}" aria-label="${v!=null?'Undo paid':'Mark paid'}: ${esc(c.n)} bill" data-act="stmt" data-c="${esc(c.n)}">${v!=null?'✓':''}</button>${esc(c.n)} bill</th><td class="n est">${fmt(p)}</td><td class="n"><input class="cin" inputmode="decimal" data-money aria-label="Paid amount for ${esc(c.n)} bill" value="${v!=null?fmt(v):''}" placeholder="—" data-act="cin" data-c="${esc(c.n)}"></td><td>${v!=null?`<span class="st paid">✓ Paid</span>`:`<span class="st ${isCur&&c.cut-day<=7&&c.cut>=day?'due':'stmt'}">${isCur&&c.cut-day<=7&&c.cut>=day?'Due':'Bill'} ${MN[i%12]} ${c.cut}</span>`}</td></tr>`,p,a:v??0});
   }
   rows.sort((x,y)=>x.sort-y.sort);
   const tp=rows.reduce((a,r)=>a+r.p,0),ta=rows.reduce((a,r)=>a+r.a,0);
   const ins=S.items.filter(t=>t.group==='income'&&planAmt(t,i));
-  const inRows=ins.map(t=>{const a=actAmt(t,i);return `<tr class="inrow"><th scope="row"><button class="ck" aria-pressed="${a!=null}" aria-label="${a!=null?'Undo received':'Mark received'}: ${esc(t.name)}" data-act="tick" data-id="${t.id}">${a!=null?'✓':''}</button>${esc(t.name)}</th><td class="n est">${fmt(planAmt(t,i))}</td><td class="n"><input class="cin" inputmode="numeric" aria-label="Received amount for ${esc(t.name)}" value="${a!=null?fmt(a):''}" placeholder="—" data-act="cin" data-id="${t.id}"></td><td>${a!=null?'<span class="st paid">✓ Received</span>':`<span class="st plan">Expected${t.dueDay?' '+MN[i%12]+' '+t.dueDay:''}</span>`}</td></tr>`}).join('');
+  const inRows=ins.map(t=>{const a=actAmt(t,i);return `<tr class="inrow"><th scope="row"><button class="ck" aria-pressed="${a!=null}" aria-label="${a!=null?'Undo received':'Mark received'}: ${esc(t.name)}" data-act="tick" data-id="${t.id}">${a!=null?'✓':''}</button>${esc(t.name)}</th><td class="n est">${fmt(planAmt(t,i))}</td><td class="n"><input class="cin" inputmode="decimal" data-money aria-label="Received amount for ${esc(t.name)}" value="${a!=null?fmt(a):''}" placeholder="—" data-act="cin" data-id="${t.id}"></td><td>${a!=null?'<span class="st paid">✓ Received</span>':`<span class="st plan">Expected${t.dueDay?' '+MN[i%12]+' '+t.dueDay:''}</span>`}</td></tr>`}).join('');
   const done=rows.filter(r=>r.a).length;
   const planRows=[...outs.map(t=>({n:t.name,p:planAmt(t,i),d:t.dueDay?`${MN[i%12]} ${t.dueDay}`:'',sort:+t.dueDay||40})),...CARDS.filter(c=>cardPlan(i,c.n)).map(c=>({n:c.n+' bill',p:cardPlan(i,c.n),d:`Bill ${MN[i%12]} ${c.cut}`,sort:c.cut}))].sort((x,y)=>x.sort-y.sort);
   if(F){
@@ -740,9 +740,9 @@ function vSettings(){
   return `<div class="top"><div><h1>Settings</h1><div class="sub">Your data lives in this browser${S.sync&&S.sync.gist?' and, encrypted, in your private GitHub Gist':''}</div></div></div>
   <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:14px">
     <h2>Starting point</h2>
-    <div class="two"><div><label class="l" for="sb">Savings balance (mine)</label><input id="sb" class="inp" inputmode="numeric" value="${S.startBalance}" data-act="set" data-k="startBalance"></div>
+    <div class="two"><div><label class="l" for="sb">Savings balance (mine)</label><input id="sb" class="inp" inputmode="decimal" data-money value="${S.startBalance}" data-act="set" data-k="startBalance"></div>
     <div><label class="l" for="sm">At the start of</label><input id="sm" class="inp" type="month" value="${S.startMonth}" data-act="set" data-k="startMonth"></div></div>
-    <div><label class="l" for="hf">Held for family</label><input id="hf" class="inp" inputmode="numeric" value="${S.held||0}" data-act="set" data-k="held"><div class="help">Shown next to your balance, not counted in plans.</div></div>
+    <div><label class="l" for="hf">Held for family</label><input id="hf" class="inp" inputmode="decimal" data-money value="${S.held||0}" data-act="set" data-k="held"><div class="help">Shown next to your balance, not counted in plans.</div></div>
   </section>
   <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:10px">
     <h2>Language</h2><div class="seg" role="radiogroup"><button role="radio" aria-checked="${LANG==='en'}" data-act="lang" data-v="en">English</button><button role="radio" aria-checked="${LANG==='th'}" data-act="lang" data-v="th">ไทย</button></div>
@@ -798,11 +798,11 @@ function drawItem(err={}){
   <div class="dh"><div><h2 id="dwTitle" style="margin:0;font-size:18px;font-weight:600">${d.id?'Edit planned item':'New planned item'}</h2><div class="sub">Set it once. It fills every month it applies to.</div></div><button class="btn sm ghost" data-act="close" aria-label="Close">×</button></div>
   <div class="db">
     <div><label class="l" for="f_name">Name</label><input id="f_name" class="inp" value="${esc(d.name)}" data-f="name" placeholder="e.g. Condo A installment">${err.name?`<div class="err">${err.name}</div>`:''}</div>
-    <div class="two"><div><label class="l" for="f_amt">Amount per payment (฿)</label><input id="f_amt" class="inp" inputmode="numeric" value="${d.amount}" data-f="amount" placeholder="0">${err.amount?`<div class="err">${err.amount}</div>`:''}</div>
+    <div class="two"><div><label class="l" for="f_amt">Amount per payment (฿)</label><input id="f_amt" class="inp" inputmode="decimal" data-money value="${d.amount}" data-f="amount" placeholder="0">${err.amount?`<div class="err">${err.amount}</div>`:''}</div>
       <div><label class="l" for="f_due">Due day</label><input id="f_due" class="inp" inputmode="numeric" value="${d.dueDay}" data-f="dueDay" placeholder="1-31"><div class="help">Shows on This month with the date</div></div></div>
     <div><span class="l">Group</span>${seg('group',GROUPS.map(g=>[g.k,g.k==='income'?'Earning':g.k==='cards'?'Cards':g.n]),d.group)}</div>
     <div class="two"><div><label class="l" for="f_cat">Category</label><input id="f_cat" class="inp" list="catlist" value="${esc(d.cat||'')}" data-f="cat" placeholder="e.g. Condo"><datalist id="catlist">${[...new Set(S.items.map(t=>t.cat).filter(Boolean))].map(c=>`<option value="${esc(c)}">`).join('')}</datalist><div class="help">Used in Spending criteria</div></div>
-      ${d.group==='invest'?`<div><label class="l" for="f_tg">Yearly target (฿)</label><input id="f_tg" class="inp" inputmode="numeric" value="${d.target||''}" data-f="target" placeholder="optional"><div class="help">e.g. SSF limit for tax</div></div>`:'<div></div>'}</div>
+      ${d.group==='invest'?`<div><label class="l" for="f_tg">Yearly target (฿)</label><input id="f_tg" class="inp" inputmode="decimal" data-money value="${d.target||''}" data-f="target" placeholder="optional"><div class="help">e.g. SSF limit for tax</div></div>`:'<div></div>'}</div>
     <div><span class="l">How often</span>${seg('freq',[['monthly','Every month'],['yearly','Every year'],['every','Every N months'],['once','One time']],d.freq)}
       ${d.freq==='every'?`<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><label class="sub" for="f_ev">Every</label><input id="f_ev" class="inp" style="width:70px" inputmode="numeric" value="${d.every}" data-f="every"><span class="sub">months</span></div>`:''}</div>
     <div class="two"><div><label class="l" for="f_st">${d.freq==='once'?'Month':'Starts'}</label><input id="f_st" class="inp" type="month" value="${d.start}" data-f="start"></div>
@@ -823,7 +823,7 @@ function openCell(id,i){
   const a=actAmt(t,i),p=planAmt(t,i);
   document.getElementById('drawer').innerHTML=`
   <div class="dh"><div><h2 id="dwTitle" style="margin:0;font-size:18px;font-weight:600">${esc(t.name)}</h2><div class="sub">${mlabel(i)} · plan ${baht(p)}</div></div><button class="btn sm ghost" data-act="close" aria-label="Close">×</button></div>
-  <div class="db"><div><label class="l" for="c_val">Actual amount (฿)</label><input id="c_val" class="inp" inputmode="numeric" value="${a??''}" placeholder="${p}"><div class="help">Leave empty to use the plan. Changing only this month does not change the item.</div></div></div>
+  <div class="db"><div><label class="l" for="c_val">Actual amount (฿)</label><input id="c_val" class="inp" inputmode="decimal" data-money value="${a??''}" placeholder="${p}"><div class="help">Leave empty to use the plan. Changing only this month does not change the item.</div></div></div>
   <div class="df">${a!=null?'<button class="btn ghost" data-act="cellClear">Use plan</button>':'<span></span>'}<div style="display:flex;gap:8px"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="cellSave">Save</button></div></div>`;
   draft={cell:true,id,i};document.getElementById('dw').classList.add('open');setTimeout(()=>document.getElementById('c_val')?.focus(),30);
 }
@@ -831,7 +831,7 @@ function openMoney(o){
   draft={money:true,...o};
   document.getElementById('drawer').innerHTML=`<div class="dh"><div><h2 id="dwTitle" style="margin:0;font-size:18px;font-weight:600">${esc(o.title)}</h2><div class="sub">${esc(o.sub)}</div></div><button class="btn sm ghost" data-act="close" aria-label="Close">×</button></div>
   <div class="db">${o.kind==='add'?`<div><label class="l" for="m_name">What for</label><input id="m_name" class="inp" placeholder="e.g. Doctor, gift, repair"></div><div><span class="l">Group</span><div class="seg" role="radiogroup">${[['fixed','Fixed'],['cards','Card bill'],['invest','Invest'],['goals','Goals']].map(([v,l])=>`<button type="button" role="radio" aria-checked="${v===o.grp}" data-act="mpay" data-v="${v}">${l}</button>`).join('')}</div></div>`:''}
-  <div><label class="l" for="m_val">${esc(o.label)}</label><input id="m_val" class="inp" inputmode="numeric" value="${o.val}"><div class="err" id="m_err"></div>${o.help?`<div class="help">${esc(o.help)}</div>`:''}</div></div>
+  <div><label class="l" for="m_val">${esc(o.label)}</label><input id="m_val" class="inp" inputmode="decimal" data-money value="${o.val}"><div class="err" id="m_err"></div>${o.help?`<div class="help">${esc(o.help)}</div>`:''}</div></div>
   <div class="df"><span></span><div style="display:flex;gap:8px"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="mSave">Save</button></div></div>`;
   document.getElementById('dw').classList.add('open');setTimeout(()=>{const e=document.getElementById('m_val');e.focus();e.select()},30);
 }
@@ -1052,6 +1052,12 @@ if(LANG==='th'){document.documentElement.lang='th';new MutationObserver(ms=>{for
 const _confirm=window.confirm.bind(window);window.confirm=q=>_confirm(tr(q));
 function setLang(l){try{localStorage.setItem('mb-lang',l)}catch(_){}location.reload()}
 document.querySelectorAll('.sidelang button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.v===LANG)));
+
+/* ---------- money inputs: 300,000 style ---------- */
+function moneyStr(v){v=String(v??'');const neg=/^\s*[-−]/.test(v);let c=v.replace(/[^\d.]/g,'');const k=c.indexOf('.');if(k>=0)c=c.slice(0,k+1)+c.slice(k+1).replace(/\./g,'').slice(0,2);let [a,d]=c.split('.');a=(a||'').replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,',');return (neg&&a?'-':'')+a+(d!==undefined?'.'+d:'')}
+function fmtMoneyIn(root){(root.querySelectorAll?root:document).querySelectorAll('input[data-money]').forEach(el=>{if(el.value)el.value=moneyStr(el.value)})}
+document.addEventListener('input',e=>{const el=e.target;if(!el.matches||!el.matches('input[data-money]'))return;const v=el.value,pos=el.selectionStart??v.length;const before=v.slice(0,pos).replace(/[^\d.]/g,'').length;const nv=moneyStr(v);if(nv===v)return;el.value=nv;let n=0,p2=0;while(p2<nv.length&&n<before){if(/[\d.]/.test(nv[p2]))n++;p2++}try{el.setSelectionRange(p2,p2)}catch(_){}},true);
+new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(x=>{if(x.nodeType===1)fmtMoneyIn(x)})}).observe(document.body,{childList:true,subtree:true});
 load();i18n(document.body);if(LOCKED){const rp=remembered();if(rp)tryUnlock(rp);else showLock()}else render();
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(view==='month'||view==='plan')render()},200)});
 </script>
