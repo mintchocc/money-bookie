@@ -220,6 +220,7 @@ h3.grp{margin:8px 0 -4px;font-size:11px;font-weight:600;letter-spacing:.06em;tex
   .yearsw .btn.sm{width:auto!important;padding:0 8px}
 }
 
+.ptable tr[hidden]{display:none}
 .ch{display:flex;align-items:center;gap:10px}
 .lnk{border:0;background:none;font-weight:600;font-size:12px;color:var(--ink);padding:6px 4px;white-space:nowrap}
 .lnk:hover{text-decoration:underline}
@@ -766,9 +767,9 @@ function vPlan(){
     const its=S.items.filter(t=>t.group===g.k);
     const gb=months.map(i=>totals(i,'best')[g.k]),gp=months.map(i=>totals(i,'plan')[g.k]);
     const op=OPEN.has(g.k);body+=`<tr class="g ${g.out?'out':'in'}"><th scope="row"><button class="gt" data-act="grp" data-k="${g.k}" aria-expanded="${op}"><i aria-hidden="true">›</i>${g.out?'− ':'+ '}${esc(g.n)}${its.length?` <span class="sub" style="font-weight:400">(${its.length})</span>`:''}</button></th>${months.map((i,j)=>{const d=past(i)?gb[j]-gp[j]:0,bad=g.out?d>Math.max(100,gp[j]*0.02):d<-100;return `<td class="${bad?'ov':''}" title="${past(i)?'Actual '+fmt(gb[j])+' · plan '+fmt(gp[j]):'Plan '+fmt(gb[j])}">${gb[j]?cf(gb[j]):'-'}${bad?'<i class="ovd" aria-hidden="true"></i>':''}</td>`}).join('')}<td>${cf(gb.reduce((a,b)=>a+b,0))}</td></tr>`;
-    if(op)for(const t of its){
+    for(const t of its){
       const vals=months.map(i=>best(t,i));
-      body+=`<tr class="it"><th scope="row" data-act="edit" data-id="${t.id}" tabindex="0" title="Edit ${esc(t.name)}">${esc(t.name)}</th>${months.map((i,j)=>`<td class="${past(i)?'past':'fut'}" data-act="cell" data-id="${t.id}" data-m="${i}" tabindex="0" title="${actAmt(t,i)!=null?'Actual '+fmt(vals[j])+' · plan '+fmt(planAmt(t,i)):'Plan '+fmt(vals[j])}">${vals[j]?cf(vals[j]):'<span style="color:#C9CDD6">-</span>'}</td>`).join('')}<td>${cf(vals.reduce((a,b)=>a+b,0))}</td></tr>`;
+      body+=`<tr class="it g-${g.k}"${op?'':' hidden'}><th scope="row" data-act="edit" data-id="${t.id}" tabindex="0" title="Edit ${esc(t.name)}">${esc(t.name)}</th>${months.map((i,j)=>`<td class="${past(i)?'past':'fut'}" data-act="cell" data-id="${t.id}" data-m="${i}" tabindex="0" title="${actAmt(t,i)!=null?'Actual '+fmt(vals[j])+' · plan '+fmt(planAmt(t,i)):'Plan '+fmt(vals[j])}">${vals[j]?cf(vals[j]):'<span style="color:#C9CDD6">-</span>'}</td>`).join('')}<td>${cf(vals.reduce((a,b)=>a+b,0))}</td></tr>`;
     }
   }
   const nets=months.map(i=>totals(i,'best').net);
@@ -999,11 +1000,11 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');
   if(openM&&(!b||b.dataset.act!=='menu')){openM.hidden=true;openM.previousElementSibling.setAttribute('aria-expanded','false')}
   if(!b)return;const a=b.dataset.act;
-  if(a==='grp'){const k=b.dataset.k;OPEN.has(k)?OPEN.delete(k):OPEN.add(k);try{localStorage.setItem('mb-open',JSON.stringify([...OPEN]))}catch(_){}render();return}
+  if(a==='grp'){const k=b.dataset.k,op=!OPEN.has(k);op?OPEN.add(k):OPEN.delete(k);try{localStorage.setItem('mb-open',JSON.stringify([...OPEN]))}catch(_){}b.setAttribute('aria-expanded',String(op));document.querySelectorAll('tr.g-'+k).forEach(r=>r.hidden=!op);const ga=document.querySelector('[data-act="grpAll"]');if(ga)ga.textContent=tr(OPEN.size?'Collapse all':'Expand all');return}
   if(a==='full'){FULL=!FULL;try{localStorage.setItem('mb-full',FULL?'1':'0')}catch(_){}render();return}
   if(a==='rs'){const d=+b.dataset.d;RS=d?RS+d:CUR-3;render();return}
   if(a==='roll'){ROLL=b.dataset.v==='1';try{localStorage.setItem('mb-roll',ROLL?'1':'0')}catch(_){}render();return}
-  if(a==='grpAll'){OPEN=OPEN.size?new Set():new Set(GROUPS.map(g=>g.k));try{localStorage.setItem('mb-open',JSON.stringify([...OPEN]))}catch(_){}render();return}
+  if(a==='grpAll'){OPEN=OPEN.size?new Set():new Set(GROUPS.map(g=>g.k));try{localStorage.setItem('mb-open',JSON.stringify([...OPEN]))}catch(_){}GROUPS.forEach(g=>{const op=OPEN.has(g.k);document.querySelectorAll('tr.g-'+g.k).forEach(r=>r.hidden=!op);const t=document.querySelector(`[data-act="grp"][data-k="${g.k}"]`);if(t)t.setAttribute('aria-expanded',String(op))});b.textContent=tr(OPEN.size?'Collapse all':'Expand all');return}
   if(a==='wStart'){showWelcome(2);return}
   if(a==='wSample'){S=sample();norm();save();closeWelcome();toast('Sample data loaded. Clear it in Settings when you are ready.');return}
   if(a==='wSkip'){save();closeWelcome();return}
