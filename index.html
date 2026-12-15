@@ -1050,7 +1050,7 @@ function i18n(root){
 }
 if(LANG==='th'){document.documentElement.lang='th';new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(i18n)}).observe(document.body,{childList:true,subtree:true})}
 const _confirm=window.confirm.bind(window);window.confirm=q=>_confirm(tr(q));
-function setLang(l){try{localStorage.setItem('mb-lang',l)}catch(_){}location.reload()}
+function setLang(l){try{localStorage.setItem('mb-lang',l);sessionStorage.setItem('mb-state',JSON.stringify({view,VM,year,RS,y:window.scrollY}))}catch(_){}location.reload()}
 document.querySelectorAll('.sidelang button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.v===LANG)));
 
 /* ---------- money inputs: 300,000 style ---------- */
@@ -1058,6 +1058,7 @@ function moneyStr(v){v=String(v??'');const neg=/^\s*[-−]/.test(v);let c=v.repl
 function fmtMoneyIn(root){(root.querySelectorAll?root:document).querySelectorAll('input[data-money]').forEach(el=>{if(el.value)el.value=moneyStr(el.value)})}
 document.addEventListener('input',e=>{const el=e.target;if(!el.matches||!el.matches('input[data-money]'))return;const v=el.value,pos=el.selectionStart??v.length;const before=v.slice(0,pos).replace(/[^\d.]/g,'').length;const nv=moneyStr(v);if(nv===v)return;el.value=nv;let n=0,p2=0;while(p2<nv.length&&n<before){if(/[\d.]/.test(nv[p2]))n++;p2++}try{el.setSelectionRange(p2,p2)}catch(_){}},true);
 new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(x=>{if(x.nodeType===1)fmtMoneyIn(x)})}).observe(document.body,{childList:true,subtree:true});
+try{const st=JSON.parse(sessionStorage.getItem('mb-state')||'null');if(st){sessionStorage.removeItem('mb-state');view=st.view||view;VM=st.VM??VM;year=st.year??year;RS=st.RS??RS;setTimeout(()=>window.scrollTo(0,st.y||0),50)}}catch(_){}
 load();i18n(document.body);if(LOCKED){const rp=remembered();if(rp)tryUnlock(rp);else showLock()}else render();
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(view==='month'||view==='plan')render()},200)});
 </script>
