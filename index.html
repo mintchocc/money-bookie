@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Money Bookie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#B1AFFF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Money Bookie">
+<meta name="referrer" content="no-referrer">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -151,6 +159,10 @@ aside.side{transition:width .18s ease-out}
 .ptable td.ov{color:var(--red)!important;position:relative}
 .ovd{position:absolute;top:7px;right:2px;width:5px;height:5px;border-radius:99px;background:var(--red)}
 
+#lock{position:fixed;inset:0;z-index:80;background:var(--grad);display:grid;place-items:center;padding:20px}
+#lock[hidden]{display:none}
+.lockbox{background:#fff;border-radius:18px;padding:26px 22px;width:min(340px,100%);box-shadow:0 20px 50px rgba(60,60,120,.18)}
+
 .ch{display:flex;align-items:center;gap:10px}
 .lnk{border:0;background:none;font-weight:600;font-size:12px;color:var(--ink);padding:6px 4px;white-space:nowrap}
 .lnk:hover{text-decoration:underline}
@@ -260,7 +272,7 @@ main{container-type:inline-size;container-name:main}
     <button class="nav" data-go="plan"></button>
     <button class="nav" data-go="items"></button>
     <button class="nav" data-go="settings"></button>
-    <div class="foot" style="margin-top:auto;font-size:11px;color:var(--muted);padding:0 8px">Data stays in this browser. Export a backup from Settings.</div>
+    <div class="foot" style="margin-top:auto;font-size:11px;color:var(--muted);padding:0 8px"><div id="syncb" style="margin-bottom:6px;font-weight:600"></div>Data stays in this browser. Export a backup from Settings.</div>
   </aside>
   <main id="main"></main>
 </div>
@@ -269,6 +281,7 @@ main{container-type:inline-size;container-name:main}
   <button class="add" data-act="newItem" aria-label="Add planned item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button data-go="items"></button><button data-go="settings"></button>
 </nav>
+<div id="lock" hidden></div>
 <div id="dw"><div class="scrim" data-act="close"></div><div class="drawer" role="dialog" aria-modal="true" aria-labelledby="dwTitle" id="drawer"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="file" accept="application/json" hidden>
@@ -365,8 +378,66 @@ function sample(){
   actual[k]=a;paidOn[k]=d;stmt[k]={};
   return {v:2,items,actual,paidOn,stmt,spend,startMonth:key(y*12),startBalance:250000,held:80000};
 }
-function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}if(!S||!Array.isArray(S.items))S=sample();S.paidOn=S.paidOn||{};S.stmt=S.stmt||{};S.spend=S.spend||{}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Browser storage is off. Export a backup from Settings.')}}
+function norm(){S.paidOn=S.paidOn||{};S.stmt=S.stmt||{};S.spend=S.spend||{};S.tx=S.tx||{};S.rules=S.rules||{};S.updated=S.updated||0}
+let LOCKED=false,ENV=null;
+function load(){let raw=null;try{raw=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(raw&&raw.enc){LOCKED=true;ENV=raw;S=null;return}
+  S=raw&&Array.isArray(raw.items)?raw:sample();norm()}
+/* ---------- crypto (PIN) ---------- */
+const te=new TextEncoder(),td=new TextDecoder();
+function b64e(buf){let o='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)o+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(o)}
+const b64d=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+let PIN=null,LSALT=null,KC={};
+async function keyFor(salt){if(KC[salt])return KC[salt];const base=await crypto.subtle.importKey('raw',te.encode(PIN),'PBKDF2',false,['deriveKey']);return KC[salt]=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64d(salt),iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+const newSalt=()=>b64e(crypto.getRandomValues(new Uint8Array(16)));
+async function seal(obj,salt){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyFor(salt),te.encode(JSON.stringify(obj)));return {enc:1,app:'money-bookie',salt,iv:b64e(iv),ct:b64e(ct)}}
+async function unseal(env){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(env.iv)},await keyFor(env.salt),b64d(env.ct));return JSON.parse(td.decode(pt))}
+let PQ=Promise.resolve();
+function persist(){const snap=JSON.parse(JSON.stringify(S));PQ=PQ.then(async()=>{try{localStorage.setItem(KEY,JSON.stringify(PIN?await seal(snap,LSALT):snap))}catch(e){toast('Browser storage is off. Export a backup from Settings.')}});return PQ}
+function save(){if(!S)return;S.updated=Date.now();persist();schedulePush()}
+const pub=()=>{const c=JSON.parse(JSON.stringify(S));delete c.sync;return c};
+
+/* ---------- lock screen ---------- */
+function showLock(msg=''){
+  const L=document.getElementById('lock');L.hidden=false;document.getElementById('app').setAttribute('aria-hidden','true');
+  L.innerHTML=`<div class="lockbox"><div class="logo" style="margin:0 auto 14px;width:44px;height:44px;border-radius:12px;font-size:18px">B</div><h1 style="font-size:20px;text-align:center">Money Bookie</h1><div class="sub" style="text-align:center;margin:4px 0 16px">Enter your PIN to open</div>
+  <form id="lockf"><label class="l" for="pin_in" style="position:absolute;left:-9999px">PIN</label><input id="pin_in" class="inp" type="password" inputmode="numeric" autocomplete="current-password" style="text-align:center;font-size:20px;letter-spacing:.3em" placeholder="••••">
+  <div class="err" id="lock_err" style="text-align:center;min-height:16px">${esc(msg)}</div><button class="btn" style="width:100%;justify-content:center;margin-top:8px">Unlock</button></form>
+  <div class="help" style="text-align:center;margin-top:14px">Forgot the PIN? The data cannot be opened. Use Clear on this device and import a backup.</div>
+  <button class="lnk" style="display:block;margin:8px auto 0;color:var(--red)" data-act="wipe">Clear this device</button></div>`;
+  i18n(L);setTimeout(()=>document.getElementById('pin_in').focus(),30);
+}
+async function tryUnlock(pin){
+  PIN=pin;KC={};
+  try{S=await unseal(ENV);LSALT=ENV.salt;norm();LOCKED=false;document.getElementById('lock').hidden=true;document.getElementById('app').removeAttribute('aria-hidden');render();pull(true)}
+  catch(e){PIN=null;KC={};showLock('Wrong PIN. Try again.')}
+}
+function lockNow(){if(!PIN)return;persist().then(()=>{try{ENV=JSON.parse(localStorage.getItem(KEY))}catch(_){}S=null;PIN=null;KC={};LOCKED=true;document.getElementById('main').innerHTML='';showLock()})}
+let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(PIN&&hiddenAt&&Date.now()-hiddenAt>5*60*1000)lockNow();else if(!LOCKED)pull(false)});
+
+/* ---------- sync (private GitHub Gist, encrypted) ---------- */
+const GIST_DESC='money-bookie-sync',GIST_FILE='money-bookie.json';
+let pushT=null,SYNCING=false;
+function gh(path,opt={}){return fetch('https://api.github.com'+path,{...opt,headers:{'Authorization':'Bearer '+S.sync.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.body?{'Content-Type':'application/json'}:{})}}).then(async r=>{if(!r.ok){const e=new Error('gh '+r.status);e.status=r.status;throw e}return r.status===204?null:r.json()})}
+function schedulePush(){if(!S||!S.sync||!S.sync.gist||!PIN)return;clearTimeout(pushT);pushT=setTimeout(push,1500)}
+async function push(){if(!S||!S.sync||!S.sync.gist||!PIN)return;try{const env=await seal(pub(),LSALT);await gh('/gists/'+S.sync.gist,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(env)}}})});S.sync.last=Date.now();S.sync.err='';persist();syncBadge()}catch(e){S.sync.err=e.status===401?'Token expired or revoked':'Could not reach GitHub';syncBadge()}}
+async function fetchRemote(){const g=await gh('/gists/'+S.sync.gist);const f=g.files&&g.files[GIST_FILE];if(!f)return null;let content=f.content;if(f.truncated)content=await fetch(f.raw_url).then(r=>r.text());const env=JSON.parse(content);return await unseal(env)}
+async function pull(quiet){if(!S||!S.sync||!S.sync.gist||!PIN||SYNCING)return;SYNCING=true;
+  try{const r=await fetchRemote();if(r&&(r.updated||0)>(S.updated||0)){const sync=S.sync;S=r;S.sync=sync;norm();S.sync.last=Date.now();persist();render();toast('Updated from your other device.')}else if(r&&(S.updated||0)>(r.updated||0))await push();S.sync.err='';syncBadge()}
+  catch(e){S.sync.err=e.name==='OperationError'?'This device uses a different PIN':e.status===401?'Token expired or revoked':'Could not reach GitHub';syncBadge()}
+  finally{SYNCING=false}}
+async function connectSync(token){
+  if(!PIN){toast('Set a PIN first.');return}
+  S.sync={token:token.trim(),gist:'',last:0};
+  try{const list=await gh('/gists?per_page=100');const g=list.find(x=>x.description===GIST_DESC);
+    if(g){S.sync.gist=g.id;let r;try{r=await fetchRemote()}catch(e){if(e.name==='OperationError'){S.sync={};render();toast('The synced data uses a different PIN. Use the same PIN on every device.');return}throw e}
+      if(r&&confirm(`Found synced data from ${new Date(r.updated||0).toLocaleString(LOC)}. Use it on this device? (Cancel keeps this device's data and overwrites the synced copy.)`)){const sync=S.sync;S=r;S.sync=sync;norm();persist()}
+      else await push()}
+    else{const env=await seal(pub(),LSALT);const ng=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify(env)}}})});S.sync.gist=ng.id}
+    S.sync.last=Date.now();persist();render();toast('Sync is on.')}
+  catch(e){S.sync={};render();toast(e.status===401?'That token did not work. Check it has the gist permission.':'Could not reach GitHub.')}
+}
+function syncBadge(){const el=document.getElementById('syncb');if(!el)return;const y=S&&S.sync&&S.sync.gist;el.textContent=!y?'':S.sync.err?tr('Sync problem'):tr('Synced')+(S.sync.last?' '+new Date(S.sync.last).toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'}):'');el.style.color=y&&S.sync.err?'var(--red)':'var(--muted)'}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('on'),2200)}
 
 /* ---------- planning math ---------- */
@@ -438,11 +509,11 @@ function chart(months,{W=600,fs=9,showPlanTick=true}={}){
 }
 
 /* ---------- views ---------- */
-function render(){
+function render(){if(!S)return;
   document.querySelectorAll('[data-go]').forEach(b=>{const k=b.dataset.go;if(b.classList.contains('nav'))b.title=LBL[k];b.innerHTML=svg(k,1.9)+`<span>${k==='items'&&b.closest('.bnav')?'Items':LBL[k]}</span>`;b.toggleAttribute('aria-current',k===view);if(k===view)b.setAttribute('aria-current','page')});
   const m=document.getElementById('main');
   m.innerHTML=view==='month'?vMonth():view==='plan'?vPlan():view==='items'?vItems():vSettings();
-  alignNav();
+  alignNav();syncBadge();
 }
 function alignNav(){ // first menu item lines up with the top-right action button
   const br=document.querySelector('aside .brand'),n=document.querySelector('aside .nav');
@@ -638,7 +709,7 @@ function freqText(t){
   return f;
 }
 function vSettings(){
-  return `<div class="top"><div><h1>Settings</h1><div class="sub">Everything is stored only in this browser</div></div></div>
+  return `<div class="top"><div><h1>Settings</h1><div class="sub">Your data lives in this browser${S.sync&&S.sync.gist?' and, encrypted, in your private GitHub Gist':''}</div></div></div>
   <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:14px">
     <h2>Starting point</h2>
     <div class="two"><div><label class="l" for="sb">Savings balance (mine)</label><input id="sb" class="inp" inputmode="numeric" value="${S.startBalance}" data-act="set" data-k="startBalance"></div>
@@ -647,6 +718,26 @@ function vSettings(){
   </section>
   <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:10px">
     <h2>Language</h2><div class="seg" role="radiogroup"><button role="radio" aria-checked="${LANG==='en'}" data-act="lang" data-v="en">English</button><button role="radio" aria-checked="${LANG==='th'}" data-act="lang" data-v="th">ไทย</button></div>
+  </section>
+  <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:12px">
+    <h2>PIN lock</h2>
+    ${PIN?`<div class="sub">On. Your data on this device is encrypted with your PIN. The app locks after 5 minutes in the background.</div>
+      <div class="two"><div><label class="l" for="pn1">New PIN</label><input id="pn1" class="inp" type="password" inputmode="numeric" autocomplete="new-password"></div><div><label class="l" for="pn2">Repeat new PIN</label><input id="pn2" class="inp" type="password" inputmode="numeric" autocomplete="new-password"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="pinSet">Change PIN</button><button class="btn ghost" data-act="lockNow">Lock now</button><button class="btn danger" data-act="pinOff">Turn off PIN</button></div>`
+    :`<div class="sub">Off. Set a PIN (4 digits or more) to lock the app and encrypt your data. If you forget it, the data cannot be opened.</div>
+      <div class="two"><div><label class="l" for="pn1">PIN</label><input id="pn1" class="inp" type="password" inputmode="numeric" autocomplete="new-password"></div><div><label class="l" for="pn2">Repeat PIN</label><input id="pn2" class="inp" type="password" inputmode="numeric" autocomplete="new-password"></div></div>
+      <div><button class="btn" data-act="pinSet">Set PIN</button></div>`}
+    <div class="err" id="pin_err"></div>
+  </section>
+  <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:12px">
+    <h2>Sync phone and computer</h2>
+    ${S.sync&&S.sync.gist?`<div class="sub">On. Encrypted data is kept in a private Gist in your GitHub. Use the same PIN on every device.</div>
+      <div class="kv" style="padding:0"><span>Last synced</span><b>${S.sync.last?new Date(S.sync.last).toLocaleString(LOC):'-'}</b></div>${S.sync.err?`<div class="err">${esc(S.sync.err)}</div>`:''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="syncNow">Sync now</button><button class="btn ghost" data-act="syncOff">Turn off on this device</button></div>`
+    :`<div class="sub">${PIN?'Keep the same data on every device. Your data is encrypted with your PIN before it leaves this device.':'Set a PIN first. Sync only sends encrypted data.'}</div>
+      <ol class="sub" style="margin:0;padding-left:18px;line-height:1.7"><li>Open <a href="https://github.com/settings/tokens/new?scopes=gist&description=Money%20Bookie" target="_blank" rel="noopener">GitHub token page</a> (gist is already ticked)</li><li>Set Expiration (e.g. 1 year), click Generate token, copy it</li><li>Paste it below on each device, with the same PIN</li></ol>
+      <div><label class="l" for="tok">GitHub token</label><input id="tok" class="inp" type="password" autocomplete="off" placeholder="ghp_…" ${PIN?'':'disabled'}><div class="help">Stored on this device only, encrypted with your PIN.</div></div>
+      <div><button class="btn" data-act="syncOn" ${PIN?'':'disabled'}>Turn on sync</button></div>`}
   </section>
   <section class="card" style="max-width:640px;display:flex;flex-direction:column;gap:10px">
     <h2>Backup</h2><div class="sub">Export a JSON file now and then. Import it on another device or browser to move your data.</div>
@@ -717,7 +808,7 @@ function openMoney(o){
 }
 
 /* ---------- statement import (PDF, read in this browser) ---------- */
-const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PDFJS=location.protocol.startsWith('http')?new URL('vendor/pdf.min.js',location.href).href:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 async function loadPdfjs(){if(window.pdfjsLib)return;await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PDFJS;sc.onload=res;sc.onerror=()=>rej(new Error('net'));document.head.appendChild(sc)});pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS.replace('pdf.min.js','pdf.worker.min.js')}
 async function pdfLines(buf,pw){
   const doc=await pdfjsLib.getDocument({data:buf,password:pw||undefined}).promise,out=[];
@@ -804,6 +895,15 @@ document.addEventListener('click',e=>{
     if(draft.setBill){S.stmt[k]=S.stmt[k]||{};S.stmt[k][draft.card]=Math.round(on.reduce((a,t)=>a+t.amt,0)*100)/100}
     save();closeDw();render();toast(`Imported ${on.length} transactions.`);return}
   if(a==='txv'){openTx(b.dataset.c);return}
+  if(a==='pinSet'){const p1=document.getElementById('pn1').value,p2=document.getElementById('pn2').value,er=document.getElementById('pin_err');
+    if(!/^\d{4,}$/.test(p1)){er.textContent=tr('Use 4 digits or more.');return}if(p1!==p2){er.textContent=tr('The two PINs do not match.');return}
+    const had=!!PIN;PIN=p1;KC={};LSALT=newSalt();persist();if(S.sync&&S.sync.gist)push();render();toast(had?'PIN changed. Use the new PIN on your other devices too.':'PIN is on.');return}
+  if(a==='pinOff'){if(confirm('Turn off the PIN? Your data on this device will no longer be encrypted, and sync will stop.')){PIN=null;KC={};LSALT=null;if(S.sync)S.sync={};persist();render();toast('PIN is off.')}return}
+  if(a==='lockNow'){lockNow();return}
+  if(a==='syncOn'){const t=document.getElementById('tok').value;if(!t.trim()){toast('Paste your GitHub token first.');return}b.disabled=true;connectSync(t);return}
+  if(a==='syncNow'){pull(false).then(()=>{render();toast('Synced.')});return}
+  if(a==='syncOff'){if(confirm('Turn off sync on this device? The synced copy on GitHub stays.')){S.sync={};save();render()}return}
+  if(a==='wipe'){if(confirm('Delete all Money Bookie data on this device? This cannot be undone.')){localStorage.removeItem(KEY);location.reload()}return}
   if(a==='lang'){if(b.dataset.v!==LANG)setLang(b.dataset.v);return}
   if(a==='side'){const c=document.getElementById('app').classList.toggle('collapsed');try{localStorage.setItem('mb-side',c?'1':'0')}catch(_){}b.setAttribute('aria-expanded',String(!c));b.setAttribute('aria-label',c?'Expand menu':'Collapse menu');setTimeout(()=>render(),200);return}
   if(a==='menu'){const m=b.nextElementSibling,o=m.hidden;m.hidden=!o;b.setAttribute('aria-expanded',String(o));if(o)m.querySelector('button').focus();return}
@@ -837,10 +937,10 @@ document.addEventListener('click',e=>{
     else{const nm=(document.getElementById('m_name').value||'').trim()||'Extra expense';const t={id:uid(),name:nm,group:d.grp,amount:v,freq:'once',every:1,start:k,endType:'none',endN:1,until:'',dueDay:VM===CUR?now.getDate():'',payWith:'Transfer',cat:'Extra',target:''};S.items.push(t);S.actual[k]=S.actual[k]||{};S.actual[k][t.id]=v;S.paidOn[k]=S.paidOn[k]||{};S.paidOn[k][t.id]=VM===CUR?now.getDate():1;toast(`Added ${nm} ${baht(v)} as paid.`)}
     save();closeDw();render()}
   else if(a==='yr'){year+=+b.dataset.d;render()}
-  else if(a==='export'||a==='exportq'){const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const l=document.createElement('a');l.href=u;l.download=`money-bookie-${key(CUR)}.json`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);toast('Backup downloaded.')}
+  else if(a==='export'||a==='exportq'){(async()=>{const data=PIN?await seal(pub(),LSALT):pub();const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const l=document.createElement('a');l.href=u;l.download=`money-bookie-${key(CUR)}${PIN?'-locked':''}.json`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);toast(PIN?'Backup downloaded, locked with your PIN.':'Backup downloaded.')})()}
   else if(a==='import')document.getElementById('file').click();
-  else if(a==='clear'){if(confirm('Clear all items and logged amounts? Export a backup first if you want to keep them.')){S={v:1,items:[],actual:{},startMonth:key(CUR),startBalance:0,held:0};save();render();toast('Cleared.')}}
-  else if(a==='sample'){if(confirm('Replace your data with sample data?')){S=sample();save();render()}}
+  else if(a==='clear'){if(confirm('Clear all items and logged amounts? Export a backup first if you want to keep them.')){{const sync=S.sync;S={v:1,items:[],actual:{},startMonth:key(CUR),startBalance:0,held:0,sync};norm();save();}render();toast('Cleared.')}}
+  else if(a==='sample'){if(confirm('Replace your data with sample data?')){const sync=S.sync;S=sample();S.sync=sync;norm();save();render()}}
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){const m=document.querySelector('.menu:not([hidden])');if(m){m.hidden=true;m.previousElementSibling.setAttribute('aria-expanded','false');m.previousElementSibling.focus()}else if(document.getElementById('dw').classList.contains('open'))closeDw()}
@@ -864,9 +964,10 @@ document.addEventListener('change',e=>{
   if(t.dataset.act==='actual'){const v=num(t.value);setActual(t.dataset.id,+t.dataset.m,isNaN(v)?null:v);render()}
   if(t.dataset.act==='set'){const k=t.dataset.k;S[k]=k==='startMonth'?(t.value||key(CUR)):(num(t.value)||0);save();toast('Saved.')}
 });
+document.addEventListener('submit',e=>{if(e.target.id==='lockf'){e.preventDefault();tryUnlock(document.getElementById('pin_in').value)}});
 document.getElementById('file').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;const r=new FileReader();
-  r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.items)||typeof d.actual!=='object')throw 0;S=d;save();render();toast('Backup imported.')}catch(_){toast('That file is not a Money Bookie backup.')}e.target.value=''};
+  r.onload=async()=>{try{let d=JSON.parse(r.result);if(d.enc){if(!PIN){toast('Set the same PIN first, then import this locked backup.');return}try{d=await unseal(d)}catch(_){toast('This backup was locked with a different PIN.');return}}if(!Array.isArray(d.items)||typeof d.actual!=='object')throw 0;const sync=S.sync;S=d;S.sync=sync;norm();save();render();toast('Backup imported.')}catch(_){toast('That file is not a Money Bookie backup.')}e.target.value=''};
   r.readAsText(f);
 });
 try{if(localStorage.getItem('mb-side')==='1'){document.getElementById('app').classList.add('collapsed');const t=document.querySelector('.sbt');t.setAttribute('aria-expanded','false');t.setAttribute('aria-label','Expand menu')}}catch(_){}
@@ -876,7 +977,7 @@ const TH_EXACT={
 '+ Add item':'+ เพิ่มรายการ','+ Planned item':'+ รายการ plan','+ Earning':'+ รายรับ','= To savings':'= เหลือเก็บ','Add / Import':'เพิ่ม / นำเข้า','Add expense':'เพิ่มรายจ่าย','Added each month':'เพิ่มแต่ละเดือน','After':'ครบ','Amount (฿)':'จำนวนเงิน (฿)','Amount per payment (฿)':'จำนวนต่องวด (฿)','Amount paid (฿)':'ยอดที่จ่าย (฿)','Actual amount (฿)':'ยอดจริง (฿)','Any time':'เมื่อไรก็ได้','At the start of':'ณ ต้นเดือน','Backup':'สำรองข้อมูล','Balance by Dec':'ยอดสะสมถึง ธ.ค.','Cancel':'ยกเลิก','Card bill':'บิลบัตร','Card bills':'บิลบัตร','Cards':'บัตร','Category':'หมวด','Clear all data':'ล้างข้อมูลทั้งหมด','Credit cards & cash':'บัตรเครดิต & เงินสด','− Credit cards & cash':'− บัตรเครดิต & เงินสด','− Fixed spent':'− Fixed','− Goals':'− เป้าหมาย','− Invest':'− Invest',
 'Data stays in this browser. Export a backup from Settings.':'ข้อมูลอยู่ในเบราว์เซอร์นี้เท่านั้น สำรองได้ที่หน้าตั้งค่า','Delete':'ลบ','Details →':'รายละเอียด →','Due day':'วันครบกำหนด','Earning':'รายรับ','Edit':'แก้ไข','Edit categories →':'แก้หมวด →','Edit planned item':'แก้รายการ plan','Ends':'สิ้นสุด','Estimated':'ประมาณการ','Every':'ทุก','Every N months':'ทุก N เดือน','Every month':'ทุกเดือน','Every year':'ทุกปี','Everything is stored only in this browser':'ข้อมูลทั้งหมดเก็บในเบราว์เซอร์นี้เท่านั้น','Export a JSON file now and then. Import it on another device or browser to move your data.':'Export ไฟล์ JSON เก็บไว้เป็นระยะ แล้ว Import บนเครื่องหรือเบราว์เซอร์อื่นเพื่อย้ายข้อมูล','Export backup':'Export ข้อมูลสำรอง','Import backup':'Import ข้อมูลสำรอง','Fixed spent':'Fixed','Goals':'เป้าหมาย','Gradient = money in · grey = money out':'ไล่สี = เงินเข้า · เทา = เงินออก','Group':'กลุ่ม','Held for family':'เงินของครอบครัว','Held for family (not mine to spend)':'เงินของครอบครัว (ไม่ใช่ของเรา)','Hi, Mint':'สวัสดี มิ้น','History →':'ประวัติ →','How often':'ความถี่','Import card statement':'นำเข้า statement บัตร','Import statement →':'นำเข้า statement →','Item':'รายการ','Items':'รายการ',
 'Know every month before it starts · click any cell to log the real amount, click a name to edit the item':'เห็นทุกเดือนล่วงหน้า · กดช่องตัวเลขเพื่อใส่ยอดจริง กดชื่อเพื่อแก้รายการ','Load sample data':'โหลดข้อมูลตัวอย่าง','Mine':'ของเรา','Money in':'เงินเข้า','Money out':'เงินออก','Money leaving your account this month':'เงินที่ออกจากบัญชีเดือนนี้','Month':'เดือน','Month by month':'รายเดือน','Name':'ชื่อรายการ','Needs attention':'ต้องระวัง','New planned item':'รายการ plan ใหม่','No end':'ไม่มีวันจบ','One time':'ครั้งเดียว','Open full plan →':'ดู plan ทั้งปี →','Others':'อื่นๆ','Paid':'จ่ายแล้ว','Pay with':'จ่ายด้วย','Personal finance':'การเงินส่วนตัว','Plan ahead':'Plan ล่วงหน้า','Plan ahead · next 6 months':'Plan ล่วงหน้า · 6 เดือน','Planned':'ตาม plan','Planned items':'รายการ plan','Reset':'รีเซ็ต','Sample data uses made-up numbers. Clear it before entering your own.':'ข้อมูลตัวอย่างเป็นตัวเลขสมมติ ล้างก่อนใส่ข้อมูลจริง','Save':'บันทึก','Save item':'บันทึกรายการ','Saved':'เก็บ','Savings balance':'เงินเก็บสะสม','Savings balance (accumulated)':'เงินเก็บสะสม','Savings balance (mine)':'เงินเก็บ (ของเรา)','Savings balance and what each month adds':'เงินเก็บสะสม และยอดที่เพิ่มแต่ละเดือน','Scan K PLUS slip':'สแกนสลิป K PLUS',
-'Set it once. It fills every month it applies to.':'ตั้งครั้งเดียว ระบบเติมให้ทุกเดือนที่เกี่ยวข้อง','Set once. Each item fills every month it applies to.':'ตั้งครั้งเดียว ระบบเติมให้ทุกเดือนที่เกี่ยวข้อง','Settings':'ตั้งค่า','Shown next to your balance, not counted in plans.':'แสดงข้างยอดเงินเก็บ ไม่นับรวมใน plan','Shows on This month with the date':'แสดงในหน้าเดือนนี้พร้อมวันที่','Solid = actual · faded = plan · short line = what was planned':'ทึบ = Actual · จาง = Plan · ขีดสั้น = ยอดที่ plan ไว้','Spending criteria':'สัดส่วนรายจ่าย','Starting point':'จุดเริ่มต้น','Starts':'เริ่ม','Status':'สถานะ','This month':'เดือนนี้','Today':'วันนี้','Total out':'รวมเงินออก','Transfer':'โอน','Transfer / K PLUS':'โอน / K PLUS','Until':'ถึงเดือน','Used in Spending criteria':'ใช้ในสัดส่วนรายจ่าย','What for':'จ่ายค่าอะไร','When':'เมื่อไร','Year':'ทั้งปี','Year in numbers':'สรุปทั้งปี','Yearly target (฿)':'เป้าต่อปี (฿)','at month end':'สิ้นเดือน','e.g. SSF limit for tax':'เช่น วงเงิน SSF ลดหย่อนภาษี','months':'เดือน','payments':'งวด','planned':'ตาม plan','to savings':'เข้าเงินเก็บ','to savings (forecast)':'เข้าเงินเก็บ (คาดการณ์)','✓ Paid':'✓ จ่ายแล้ว','✓ Received':'✓ ได้รับแล้ว','Cash':'เงินสด','Collapse menu':'หุบเมนู','Expand menu':'กางเมนู','Close':'ปิด','Add or import':'เพิ่มหรือนำเข้า','Add planned item':'เพิ่มรายการ plan','Next month':'เดือนถัดไป','Previous month':'เดือนก่อน','Next year':'ปีถัดไป','Previous year':'ปีก่อน','Number of payments':'จำนวนงวด','Last month':'เดือนสุดท้าย','optional':'ไม่บังคับ','e.g. Condo':'เช่น คอนโด','e.g. Condo A installment':'เช่น ผ่อนคอนโด A','e.g. Doctor, gift, repair':'เช่น หาหมอ ของขวัญ ซ่อมของ','Main':'เมนูหลัก','Main mobile':'เมนูหลัก','This month ':'เดือนนี้','Card bill ':'บิลบัตร','Use plan':'ใช้ยอด plan','Language':'ภาษา','Collapse all':'หุบทั้งหมด','Next 12 months':'12 เดือน','Earlier months':'เดือนก่อนหน้า','Later months':'เดือนถัดไป','12 months in numbers':'สรุป 12 เดือน','12 months':'12 เดือน','By year':'รายปี','Balance at the end':'ยอดสะสมปลายช่วง','Range':'ช่วงเวลา','now':'เดือนนี้','Full numbers':'ตัวเลขเต็ม','Short (k)':'ย่อ (k)','off plan':'ไม่ตรง plan','Card':'บัตร','Statement PDF':'ไฟล์ statement (PDF)','PDF password':'รหัสผ่าน PDF','Used only to open the file here. It is not saved.':'ใช้เปิดไฟล์ตรงนี้เท่านั้น ไม่ถูกบันทึก','The file is read inside this browser. Nothing is uploaded.':'อ่านไฟล์ในเบราว์เซอร์นี้ ไม่มีการอัปโหลด','Read statement':'อ่าน statement','Reading…':'กำลังอ่าน…','Back':'ย้อนกลับ','Done':'เสร็จ','Import again':'นำเข้าใหม่','Date':'วันที่','Total':'รวม','Payment':'ชำระบิล','See what each card bill paid for':'ดูว่าบิลบัตรจ่ายค่าอะไรไปบ้าง','Choose the PDF file first.':'เลือกไฟล์ PDF ก่อน','Wrong password. Try again.':'รหัสผ่านไม่ถูก ลองใหม่','This PDF needs a password.':'ไฟล์นี้ต้องใส่รหัสผ่าน','Could not read this PDF.':'อ่านไฟล์ PDF นี้ไม่ได้','Could not load the PDF reader. Check your internet connection and try again.':'โหลดตัวอ่าน PDF ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่','No transactions found. This statement layout is not supported yet.':'ไม่พบรายการ รูปแบบ statement นี้ยังไม่รองรับ','No transactions imported for this month.':'ยังไม่มีรายการที่นำเข้าเดือนนี้',"The password from your bank's email":'รหัสผ่านที่ธนาคารแจ้งในอีเมล','Expand all':'กางทั้งหมด','Switch language':'เปลี่ยนภาษา','Expected':'รอเข้า','Overdue':'เลยกำหนด','Not paid':'ยังไม่จ่าย','On plan so far':'ตาม plan','on plan':'ตรง plan','Nothing planned.':'ยังไม่มีรายการ','No planned items yet.':'ยังไม่มีรายการ plan','No short months this year.':'ปีนี้ไม่มีเดือนที่ติดลบ','Fixed':'Fixed','Extra':'เพิ่มเติม',
+'Set it once. It fills every month it applies to.':'ตั้งครั้งเดียว ระบบเติมให้ทุกเดือนที่เกี่ยวข้อง','Set once. Each item fills every month it applies to.':'ตั้งครั้งเดียว ระบบเติมให้ทุกเดือนที่เกี่ยวข้อง','Settings':'ตั้งค่า','Shown next to your balance, not counted in plans.':'แสดงข้างยอดเงินเก็บ ไม่นับรวมใน plan','Shows on This month with the date':'แสดงในหน้าเดือนนี้พร้อมวันที่','Solid = actual · faded = plan · short line = what was planned':'ทึบ = Actual · จาง = Plan · ขีดสั้น = ยอดที่ plan ไว้','Spending criteria':'สัดส่วนรายจ่าย','Starting point':'จุดเริ่มต้น','Starts':'เริ่ม','Status':'สถานะ','This month':'เดือนนี้','Today':'วันนี้','Total out':'รวมเงินออก','Transfer':'โอน','Transfer / K PLUS':'โอน / K PLUS','Until':'ถึงเดือน','Used in Spending criteria':'ใช้ในสัดส่วนรายจ่าย','What for':'จ่ายค่าอะไร','When':'เมื่อไร','Year':'ทั้งปี','Year in numbers':'สรุปทั้งปี','Yearly target (฿)':'เป้าต่อปี (฿)','at month end':'สิ้นเดือน','e.g. SSF limit for tax':'เช่น วงเงิน SSF ลดหย่อนภาษี','months':'เดือน','payments':'งวด','planned':'ตาม plan','to savings':'เข้าเงินเก็บ','to savings (forecast)':'เข้าเงินเก็บ (คาดการณ์)','✓ Paid':'✓ จ่ายแล้ว','✓ Received':'✓ ได้รับแล้ว','Cash':'เงินสด','Collapse menu':'หุบเมนู','Expand menu':'กางเมนู','Close':'ปิด','Add or import':'เพิ่มหรือนำเข้า','Add planned item':'เพิ่มรายการ plan','Next month':'เดือนถัดไป','Previous month':'เดือนก่อน','Next year':'ปีถัดไป','Previous year':'ปีก่อน','Number of payments':'จำนวนงวด','Last month':'เดือนสุดท้าย','optional':'ไม่บังคับ','e.g. Condo':'เช่น คอนโด','e.g. Condo A installment':'เช่น ผ่อนคอนโด A','e.g. Doctor, gift, repair':'เช่น หาหมอ ของขวัญ ซ่อมของ','Main':'เมนูหลัก','Main mobile':'เมนูหลัก','This month ':'เดือนนี้','Card bill ':'บิลบัตร','Use plan':'ใช้ยอด plan','Language':'ภาษา','Collapse all':'หุบทั้งหมด',"PIN lock":"ล็อกด้วย PIN","New PIN":"PIN ใหม่","Repeat new PIN":"ใส่ PIN ใหม่อีกครั้ง","Change PIN":"เปลี่ยน PIN","Lock now":"ล็อกตอนนี้","Turn off PIN":"ปิด PIN","PIN":"PIN","Repeat PIN":"ใส่ PIN อีกครั้ง","Set PIN":"ตั้ง PIN","Sync phone and computer":"ซิงก์มือถือกับคอม","Last synced":"ซิงก์ล่าสุด","Sync now":"ซิงก์ตอนนี้","Turn off on this device":"ปิดในเครื่องนี้","GitHub token":"GitHub token","Stored on this device only, encrypted with your PIN.":"เก็บในเครื่องนี้เท่านั้น เข้ารหัสด้วย PIN","Turn on sync":"เปิดซิงก์","Unlock":"ปลดล็อก","Enter your PIN to open":"ใส่ PIN เพื่อเปิด","Forgot the PIN? The data cannot be opened. Use Clear on this device and import a backup.":"ลืม PIN? ข้อมูลจะเปิดไม่ได้ ให้ล้างเครื่องนี้แล้ว Import ข้อมูลสำรอง","Clear this device":"ล้างข้อมูลในเครื่องนี้","Wrong PIN. Try again.":"PIN ไม่ถูก ลองใหม่","Use 4 digits or more.":"ใช้ตัวเลข 4 หลักขึ้นไป","The two PINs do not match.":"PIN สองช่องไม่ตรงกัน","PIN is on.":"เปิด PIN แล้ว","PIN is off.":"ปิด PIN แล้ว","PIN changed. Use the new PIN on your other devices too.":"เปลี่ยน PIN แล้ว ใช้ PIN ใหม่ในเครื่องอื่นด้วย","Sync is on.":"เปิดซิงก์แล้ว","Synced.":"ซิงก์แล้ว","Synced":"ซิงก์แล้ว","Sync problem":"ซิงก์มีปัญหา","Updated from your other device.":"อัปเดตจากอีกเครื่องแล้ว","Set a PIN first.":"ตั้ง PIN ก่อน","Paste your GitHub token first.":"วาง GitHub token ก่อน","That token did not work. Check it has the gist permission.":"token ใช้ไม่ได้ เช็กว่าให้สิทธิ์ gist แล้ว","Could not reach GitHub.":"ติดต่อ GitHub ไม่ได้","Could not reach GitHub":"ติดต่อ GitHub ไม่ได้","Token expired or revoked":"token หมดอายุหรือถูกยกเลิก","This device uses a different PIN":"เครื่องนี้ใช้ PIN ไม่ตรงกับอีกเครื่อง","The synced data uses a different PIN. Use the same PIN on every device.":"ข้อมูลที่ซิงก์ใช้ PIN อื่น ใช้ PIN เดียวกันทุกเครื่อง","Backup downloaded, locked with your PIN.":"ดาวน์โหลดข้อมูลสำรองแล้ว ล็อกด้วย PIN","Set the same PIN first, then import this locked backup.":"ตั้ง PIN เดียวกันก่อน แล้วค่อย Import ไฟล์นี้","This backup was locked with a different PIN.":"ไฟล์นี้ล็อกด้วย PIN อื่น","Turn off the PIN? Your data on this device will no longer be encrypted, and sync will stop.":"ปิด PIN? ข้อมูลในเครื่องจะไม่ถูกเข้ารหัส และการซิงก์จะหยุด","Turn off sync on this device? The synced copy on GitHub stays.":"ปิดซิงก์ในเครื่องนี้? ข้อมูลบน GitHub ยังอยู่","Delete all Money Bookie data on this device? This cannot be undone.":"ลบข้อมูล Money Bookie ทั้งหมดในเครื่องนี้? ย้อนกลับไม่ได้","Your data lives in this browser":"ข้อมูลอยู่ในเบราว์เซอร์นี้","Your data lives in this browser and, encrypted, in your private GitHub Gist":"ข้อมูลอยู่ในเบราว์เซอร์นี้ และเก็บแบบเข้ารหัสใน Gist ส่วนตัวบน GitHub","On. Your data on this device is encrypted with your PIN. The app locks after 5 minutes in the background.":"เปิดอยู่ ข้อมูลในเครื่องเข้ารหัสด้วย PIN แอพล็อกเองเมื่อพักไว้เกิน 5 นาที","Off. Set a PIN (4 digits or more) to lock the app and encrypt your data. If you forget it, the data cannot be opened.":"ปิดอยู่ ตั้ง PIN (4 หลักขึ้นไป) เพื่อล็อกแอพและเข้ารหัสข้อมูล ถ้าลืม PIN จะเปิดข้อมูลไม่ได้","On. Encrypted data is kept in a private Gist in your GitHub. Use the same PIN on every device.":"เปิดอยู่ ข้อมูลเข้ารหัสเก็บใน Gist ส่วนตัวบน GitHub ใช้ PIN เดียวกันทุกเครื่อง","Keep the same data on every device. Your data is encrypted with your PIN before it leaves this device.":"ใช้ข้อมูลชุดเดียวกันทุกเครื่อง ข้อมูลถูกเข้ารหัสด้วย PIN ก่อนออกจากเครื่อง","Set a PIN first. Sync only sends encrypted data.":"ตั้ง PIN ก่อน การซิงก์ส่งเฉพาะข้อมูลที่เข้ารหัสแล้ว","Open":"เปิด","GitHub token page":"หน้าสร้าง GitHub token","(gist is already ticked)":"(ติ๊ก gist ไว้ให้แล้ว)","Set Expiration (e.g. 1 year), click Generate token, copy it":"ตั้ง Expiration (เช่น 1 ปี) กด Generate token แล้วก๊อปไว้","Paste it below on each device, with the same PIN":"วางด้านล่างในทุกเครื่อง ใช้ PIN เดียวกัน",'Next 12 months':'12 เดือน','Earlier months':'เดือนก่อนหน้า','Later months':'เดือนถัดไป','12 months in numbers':'สรุป 12 เดือน','12 months':'12 เดือน','By year':'รายปี','Balance at the end':'ยอดสะสมปลายช่วง','Range':'ช่วงเวลา','now':'เดือนนี้','Full numbers':'ตัวเลขเต็ม','Short (k)':'ย่อ (k)','off plan':'ไม่ตรง plan','Card':'บัตร','Statement PDF':'ไฟล์ statement (PDF)','PDF password':'รหัสผ่าน PDF','Used only to open the file here. It is not saved.':'ใช้เปิดไฟล์ตรงนี้เท่านั้น ไม่ถูกบันทึก','The file is read inside this browser. Nothing is uploaded.':'อ่านไฟล์ในเบราว์เซอร์นี้ ไม่มีการอัปโหลด','Read statement':'อ่าน statement','Reading…':'กำลังอ่าน…','Back':'ย้อนกลับ','Done':'เสร็จ','Import again':'นำเข้าใหม่','Date':'วันที่','Total':'รวม','Payment':'ชำระบิล','See what each card bill paid for':'ดูว่าบิลบัตรจ่ายค่าอะไรไปบ้าง','Choose the PDF file first.':'เลือกไฟล์ PDF ก่อน','Wrong password. Try again.':'รหัสผ่านไม่ถูก ลองใหม่','This PDF needs a password.':'ไฟล์นี้ต้องใส่รหัสผ่าน','Could not read this PDF.':'อ่านไฟล์ PDF นี้ไม่ได้','Could not load the PDF reader. Check your internet connection and try again.':'โหลดตัวอ่าน PDF ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่','No transactions found. This statement layout is not supported yet.':'ไม่พบรายการ รูปแบบ statement นี้ยังไม่รองรับ','No transactions imported for this month.':'ยังไม่มีรายการที่นำเข้าเดือนนี้',"The password from your bank's email":'รหัสผ่านที่ธนาคารแจ้งในอีเมล','Expand all':'กางทั้งหมด','Switch language':'เปลี่ยนภาษา','Expected':'รอเข้า','Overdue':'เลยกำหนด','Not paid':'ยังไม่จ่าย','On plan so far':'ตาม plan','on plan':'ตรง plan','Nothing planned.':'ยังไม่มีรายการ','No planned items yet.':'ยังไม่มีรายการ plan','No short months this year.':'ปีนี้ไม่มีเดือนที่ติดลบ','Fixed':'Fixed','Extra':'เพิ่มเติม',
 'Give it a name.':'ใส่ชื่อรายการ','Enter an amount above 0.':'ใส่จำนวนเงินมากกว่า 0','Enter an amount.':'ใส่จำนวนเงิน','Type the amount on your bill.':'ใส่ยอดตามบิล','Leave empty to use the plan. Changing only this month does not change the item.':'เว้นว่างเพื่อใช้ยอด plan แก้แค่เดือนนี้ ไม่กระทบรายการ','Backup downloaded.':'ดาวน์โหลดข้อมูลสำรองแล้ว','Deleted.':'ลบแล้ว','Logged.':'บันทึกแล้ว','Updated.':'อัปเดตแล้ว','Saved.':'บันทึกแล้ว','Saved. Plan updated.':'บันทึกแล้ว อัปเดต plan แล้ว','Cleared.':'ล้างแล้ว','Backup imported.':'Import ข้อมูลแล้ว','Bill marked paid.':'บันทึกบิลว่าจ่ายแล้ว','That file is not a Money Bookie backup.':'ไฟล์นี้ไม่ใช่ข้อมูลสำรองของ Money Bookie','Browser storage is off. Export a backup from Settings.':'เบราว์เซอร์ปิดการเก็บข้อมูล ให้ Export สำรองที่หน้าตั้งค่า'
 };
 const TH_RULES=[
@@ -895,7 +996,7 @@ const TH_RULES=[
 [/^short by (.+)$/,'ขาด $1'],[/^Preview · 12 months from (.+)$/,'ตัวอย่าง · 12 เดือนตั้งแต่ $1'],[/^payments · last (.+)$/,'งวด · งวดสุดท้าย $1'],
 [/^Adds to (.+) in the highlighted months, and lowers what is left to save there\.$/,(m,a)=>`เพิ่มเข้า ${TH_EXACT[a]||a} ในเดือนที่ไฮไลต์ และลดยอดเหลือเก็บเดือนนั้น`],[/^Adds to (.+) in the highlighted months\.$/,(m,a)=>`เพิ่มเข้า ${TH_EXACT[a]||a} ในเดือนที่ไฮไลต์`],
 [/^(.+) · money out that was not in the plan$/,'$1 · เงินออกที่ไม่ได้อยู่ใน plan'],[/^(.+) · plan (.+)$/,'$1 · plan $2'],
-[/^Mark paid: (.+)$/,'ทำว่าจ่ายแล้ว: $1'],[/^Undo paid: (.+)$/,'ยกเลิกจ่ายแล้ว: $1'],[/^Mark received: (.+)$/,'ทำว่าได้รับแล้ว: $1'],[/^Undo received: (.+)$/,'ยกเลิกได้รับแล้ว: $1'],[/^Edit (.+)$/,'แก้ไข $1'],[/^Actual (.+) · plan (.+)$/,'Actual $1 · plan $2'],[/^(\d+) transactions · see what you paid for →$/,'$1 รายการ · ดูว่าจ่ายค่าอะไร →'],[/^(\d+) of (\d+) lines included · bill month (.+)$/,'เลือก $1 จาก $2 รายการ · บิลเดือน $3'],[/^Use (.+) as the (.+) bill for (.+)$/,'ใช้ $1 เป็นยอดบิล $2 เดือน $3'],[/^(.+) · check the categories, then save$/,'$1 · เช็กหมวดแล้วกดบันทึก'],[/^Imported (\d+) transactions\.$/,'นำเข้า $1 รายการแล้ว'],[/^(\d+) transactions · (.+)$/,'$1 รายการ · $2'],[/^Include (.+)$/,'เลือก $1'],[/^Category for (.+)$/,'หมวดของ $1'],[/^of (.+) plan$/,'จาก plan $1'],[/^Paid amount for (.+)$/,'ยอดที่จ่าย $1'],[/^Received amount for (.+)$/,'ยอดที่ได้รับ $1'],
+[/^Mark paid: (.+)$/,'ทำว่าจ่ายแล้ว: $1'],[/^Undo paid: (.+)$/,'ยกเลิกจ่ายแล้ว: $1'],[/^Mark received: (.+)$/,'ทำว่าได้รับแล้ว: $1'],[/^Undo received: (.+)$/,'ยกเลิกได้รับแล้ว: $1'],[/^Edit (.+)$/,'แก้ไข $1'],[/^Found synced data from (.+)\. Use it on this device\? \(Cancel keeps this device's data and overwrites the synced copy\.\)$/,'พบข้อมูลที่ซิงก์ไว้เมื่อ $1 ใช้ข้อมูลนั้นในเครื่องนี้ไหม? (ยกเลิก = ใช้ข้อมูลเครื่องนี้แทนที่ข้อมูลบน GitHub)'],[/^Synced (.+)$/,'ซิงก์แล้ว $1'],[/^Actual (.+) · plan (.+)$/,'Actual $1 · plan $2'],[/^(\d+) transactions · see what you paid for →$/,'$1 รายการ · ดูว่าจ่ายค่าอะไร →'],[/^(\d+) of (\d+) lines included · bill month (.+)$/,'เลือก $1 จาก $2 รายการ · บิลเดือน $3'],[/^Use (.+) as the (.+) bill for (.+)$/,'ใช้ $1 เป็นยอดบิล $2 เดือน $3'],[/^(.+) · check the categories, then save$/,'$1 · เช็กหมวดแล้วกดบันทึก'],[/^Imported (\d+) transactions\.$/,'นำเข้า $1 รายการแล้ว'],[/^(\d+) transactions · (.+)$/,'$1 รายการ · $2'],[/^Include (.+)$/,'เลือก $1'],[/^Category for (.+)$/,'หมวดของ $1'],[/^of (.+) plan$/,'จาก plan $1'],[/^Paid amount for (.+)$/,'ยอดที่จ่าย $1'],[/^Received amount for (.+)$/,'ยอดที่ได้รับ $1'],
 [/^(.+) is coming in the next version\.$/,'$1 จะมาในเวอร์ชันถัดไป'],[/^(.+) marked paid\.$/,'$1 จ่ายแล้ว'],[/^(.+) marked received\.$/,'$1 ได้รับแล้ว'],[/^Added (.+) as paid\.$/,'เพิ่ม $1 เป็นจ่ายแล้ว'],
 [/^Delete "(.+)"\? Its logged amounts go too\.$/,'ลบ "$1"? ยอดที่บันทึกไว้จะหายด้วย'],[/^Clear all items and logged amounts\? Export a backup first if you want to keep them\.$/,'ล้างรายการและยอดทั้งหมด? Export สำรองก่อนถ้าอยากเก็บไว้'],[/^Replace your data with sample data\?$/,'แทนที่ข้อมูลด้วยข้อมูลตัวอย่าง?'],
 [/^(.+) short by (.+)$/,'$1 ขาด $2'],[/^ · set aside (.+)\/mo from now$/,' · กันไว้เดือนละ $1 ตั้งแต่ตอนนี้'],
@@ -920,7 +1021,7 @@ function i18n(root){
 if(LANG==='th'){document.documentElement.lang='th';new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(i18n)}).observe(document.body,{childList:true,subtree:true})}
 const _confirm=window.confirm.bind(window);window.confirm=q=>_confirm(tr(q));
 function setLang(l){try{localStorage.setItem('mb-lang',l)}catch(_){}location.reload()}
-load();render();i18n(document.body);
+load();i18n(document.body);if(LOCKED)showLock();else render();
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(view==='month'||view==='plan')render()},200)});
 </script>
 </body>
