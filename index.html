@@ -44,7 +44,7 @@ main{flex:1;min-width:0;padding:22px 26px 40px;display:flex;flex-direction:colum
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
 h1{margin:0;font-size:24px;font-weight:600;letter-spacing:-.4px}
 .sub{font-size:12.5px;color:var(--muted)}
-.row{display:flex;gap:16px;flex-wrap:wrap}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:15px 17px;min-width:0}
 .card h2{margin:0;font-size:14px;font-weight:600}
 .hero{background:var(--grad);border-radius:16px;padding:16px 18px;box-shadow:0 12px 30px rgba(90,90,160,.14);min-width:0}
@@ -99,9 +99,9 @@ td.n{text-align:right}
 .ins:last-child{border-bottom:0}
 .dot{width:8px;height:8px;border-radius:99px;margin-top:6px;flex:none}
 /* drawer */
-.scrim{position:fixed;inset:0;background:rgba(34,35,43,.32);z-index:40;display:none}
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(500px,100%);background:#fff;z-index:41;box-shadow:-12px 0 40px rgba(34,35,43,.16);display:none;flex-direction:column}
-.open .scrim{display:block}.open .drawer{display:flex}
+.scrim{position:fixed;inset:0;background:rgba(34,35,43,.32);z-index:40;opacity:0;pointer-events:none;transition:opacity .2s ease-out}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(500px,100%);background:#fff;z-index:41;box-shadow:-12px 0 40px rgba(34,35,43,.16);display:flex;flex-direction:column;transform:translateX(104%);visibility:hidden;transition:transform .24s cubic-bezier(.2,.8,.2,1),visibility 0s linear .24s}
+.open .scrim{opacity:1;pointer-events:auto}.open .drawer{transform:none;visibility:visible;transition:transform .24s cubic-bezier(.2,.8,.2,1)}
 .dh{padding:20px 24px 12px;display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--line2)}
 .db{padding:16px 24px;display:flex;flex-direction:column;gap:16px;overflow:auto;flex:1}
 .df{padding:12px 24px;border-top:1px solid var(--line2);display:flex;justify-content:space-between;gap:8px}
@@ -169,6 +169,21 @@ aside.side{transition:width .18s ease-out}
 .sidelang button{border:0;background:none;border-radius:6px;padding:4px 9px;font-size:10px;font-weight:600;letter-spacing:.04em;color:var(--muted)}
 .sidelang button[aria-checked="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(20,30,40,.08)}
 .app.collapsed .sidelang{flex-direction:column;margin-left:auto;margin-right:auto}
+/* motion */
+.btn,.tb,.nav,.lnk,.seg button,.tg button,.msw button,.ck,.cin,.bank,.cashrow,.gt,.sidelang button,.menu button{transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out,transform .1s ease-out,opacity .15s}
+.btn:hover{filter:brightness(1.08)}.btn.ghost:hover,.tb:not(.ink):hover{background:#F6F7F9}
+.bank{transition:transform .15s ease-out,box-shadow .15s}.bank:hover{transform:translateY(-1px);box-shadow:0 8px 18px rgba(20,30,40,.12)}
+@keyframes mbIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes mbPop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+main.enter>*{animation:mbIn .28s cubic-bezier(.2,.8,.2,1) both}
+main.enter>*:nth-child(2){animation-delay:.03s}main.enter>*:nth-child(3){animation-delay:.06s}main.enter>*:nth-child(4){animation-delay:.09s}main.enter>*:nth-child(5){animation-delay:.12s}
+.menu:not([hidden]){animation:mbPop .16s ease-out both}
+#lock:not([hidden]) .lockbox{animation:mbPop .22s ease-out both}
+.ck[aria-pressed="true"]{animation:mbPop .18s ease-out}
+aside.side{transition:width .22s cubic-bezier(.2,.8,.2,1),padding .22s cubic-bezier(.2,.8,.2,1)}
+.toast{transition:opacity .2s,transform .2s;transform:translate(-50%,6px)}.toast.on{transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
 .ch{display:flex;align-items:center;gap:10px}
 .lnk{border:0;background:none;font-weight:600;font-size:12px;color:var(--ink);padding:6px 4px;white-space:nowrap}
 .lnk:hover{text-decoration:underline}
@@ -525,8 +540,9 @@ function chart(months,{W=600,fs=9,showPlanTick=true}={}){
 function render(){if(!S)return;
   document.querySelectorAll('[data-go]').forEach(b=>{const k=b.dataset.go;if(b.classList.contains('nav'))b.title=LBL[k];b.innerHTML=svg(k,1.9)+`<span>${k==='items'&&b.closest('.bnav')?'Items':LBL[k]}</span>`;b.toggleAttribute('aria-current',k===view);if(k===view)b.setAttribute('aria-current','page')});
   const m=document.getElementById('main');
-  m.innerHTML=view==='month'?vMonth():view==='plan'?vPlan():view==='items'?vItems():vSettings();
-  alignNav();syncBadge();
+  const sy=window.scrollY;m.innerHTML=view==='month'?vMonth():view==='plan'?vPlan():view==='items'?vItems():vSettings();
+  i18n(m);syncBadge();
+  if(render.last!==view){m.classList.remove('enter');void m.offsetWidth;m.classList.add('enter');render.last=view}else if(Math.abs(window.scrollY-sy)>1)window.scrollTo(0,sy);
 }
 function alignNav(){ // first menu item lines up with the top-right action button
   const br=document.querySelector('aside .brand'),n=document.querySelector('aside .nav');
@@ -673,7 +689,7 @@ function vPlan(){
   const YL=ROLL?`${MN[RS%12]} ${Math.floor(RS/12)} – ${MN[(RS+11)%12]} ${Math.floor((RS+11)/12)}`:String(year);
   const tP=months.reduce((a,i)=>a+totals(i,'plan').net,0),tB=months.reduce((a,i)=>a+totals(i,'best').net,0);
   const endB=balanceEnd(months[11]),endP=balanceEnd(months[11],'plan');
-  const short=months.filter(i=>totals(i,'best').net<0);
+  const short=months.filter(i=>!sinceStartBefore(i)&&totals(i,'best').net<0);
   const past=i=>i<CUR||(i===CUR&&hasActual(i));
   const cell=(i,a,p,cls='')=>{const show=past(i)&&a!==p;return `<td class="${past(i)?'past':'fut'} ${cls}" data-act="cell" data-m="${i}" ${cls.includes('gcell')?'':''}>${a?fmt(a):'<span style="color:#B8BCC6">-</span>'}${show?`<div class="pl">plan ${fmt(p)}</div>`:''}</td>`};
   let body='';
@@ -690,7 +706,7 @@ function vPlan(){
   body+=`<tr class="tot"><th scope="row">= To savings</th>${nets.map(n=>`<td class="${n<0?'neg':''}">${cf(n)}</td>`).join('')}<td>${cf(tB)}</td></tr>`;
   body+=`<tr><th scope="row" style="font-weight:500;color:var(--muted)">Savings balance (accumulated)</th>${months.map(i=>`<td style="color:var(--muted)">${sinceStartBefore(i)?'-':cf(balanceEnd(i))}</td>`).join('')}<td></td></tr>`;
   const head=months.map((i,j)=>`<th scope="col">${MN[i%12]}${ROLL&&(i%12===0||j===0)?' '+String(Math.floor(i/12)).slice(2):''}${i===CUR?'<div class="act">now</div>':past(i)?'<div class="act">actual</div>':''}</th>`).join('');
-  const att=short.map(i=>`<div class="ins"><i class="dot" style="background:#B42318"></i><div><b>${mlabel(i)}</b> short by ${baht(-totals(i,'best').net)}${i>CUR?` · set aside ${baht(Math.ceil(-totals(i,'best').net/Math.max(1,i-CUR)/100)*100)}/mo from now`:''}</div></div>`).join('')||'<div class="ins"><i class="dot" style="background:#0E7C4A"></i><div>No short months this year.</div></div>';
+  const att=short.slice(0,3).map(i=>`<div class="ins"><i class="dot" style="background:#B42318"></i><div><b>${mlabel(i)}</b> short by ${baht(-totals(i,'best').net)}${i>CUR?` · set aside ${baht(Math.ceil(-totals(i,'best').net/Math.max(1,i-CUR)/100)*100)}/mo from now`:''}</div></div>`).join('')+(short.length>3?`<div class="sub" style="padding:8px 0 0">+ ${short.length-3} more months short · total ${baht(-short.reduce((a,i)=>a+Math.min(0,totals(i,'best').net),0))}</div>`:'')||'<div class="ins"><i class="dot" style="background:#0E7C4A"></i><div>No short months this year.</div></div>';
   return `<div class="top"><div><h1>Plan ahead</h1><div class="sub">Know every month before it starts · click any cell to log the real amount, click a name to edit the item</div></div>
   <div style="display:flex;gap:8px;align-items:center"><div class="tg" role="radiogroup" aria-label="Range"><button role="radio" aria-checked="${ROLL}" data-act="roll" data-v="1">12 months</button><button role="radio" aria-checked="${!ROLL}" data-act="roll" data-v="0">By year</button></div>${ROLL?`<div class="yearsw"><button aria-label="Earlier months" data-act="rs" data-d="-3">‹</button><button class="btn sm ghost" data-act="rs" data-d="0" style="width:auto">Today</button><button aria-label="Later months" data-act="rs" data-d="3">›</button></div>`:''}${ROLL?'':`<div class="yearsw"><button aria-label="Previous year" data-act="yr" data-d="-1">‹</button><b style="min-width:44px;text-align:center">${year}</b><button aria-label="Next year" data-act="yr" data-d="1">›</button></div>`}<button class="btn" data-act="newItem">+ Planned item</button></div></div>
   <div class="row">
@@ -919,7 +935,7 @@ document.addEventListener('click',e=>{
   if(a==='syncOff'){if(confirm('Turn off sync on this device? The synced copy on GitHub stays.')){S.sync={};save();render()}return}
   if(a==='wipe'){if(confirm('Delete all Money Bookie data on this device? This cannot be undone.')){localStorage.removeItem(KEY);location.reload()}return}
   if(a==='lang'){if(b.dataset.v!==LANG)setLang(b.dataset.v);return}
-  if(a==='side'){const c=document.getElementById('app').classList.toggle('collapsed');try{localStorage.setItem('mb-side',c?'1':'0')}catch(_){}b.setAttribute('aria-expanded',String(!c));b.setAttribute('aria-label',c?'Expand menu':'Collapse menu');setTimeout(()=>render(),200);return}
+  if(a==='side'){const c=document.getElementById('app').classList.toggle('collapsed');try{localStorage.setItem('mb-side',c?'1':'0')}catch(_){}b.setAttribute('aria-expanded',String(!c));b.setAttribute('aria-label',c?'Expand menu':'Collapse menu');return}
   if(a==='menu'){const m=b.nextElementSibling,o=m.hidden;m.hidden=!o;b.setAttribute('aria-expanded',String(o));if(o)m.querySelector('button').focus();return}
   if(a==='newItem')openItem();
   else if(a==='edit')openItem(b.dataset.id);
@@ -1010,7 +1026,7 @@ const TH_RULES=[
 [/^short by (.+)$/,'ขาด $1'],[/^Preview · 12 months from (.+)$/,'ตัวอย่าง · 12 เดือนตั้งแต่ $1'],[/^payments · last (.+)$/,'งวด · งวดสุดท้าย $1'],
 [/^Adds to (.+) in the highlighted months, and lowers what is left to save there\.$/,(m,a)=>`เพิ่มเข้า ${TH_EXACT[a]||a} ในเดือนที่ไฮไลต์ และลดยอดเหลือเก็บเดือนนั้น`],[/^Adds to (.+) in the highlighted months\.$/,(m,a)=>`เพิ่มเข้า ${TH_EXACT[a]||a} ในเดือนที่ไฮไลต์`],
 [/^(.+) · money out that was not in the plan$/,'$1 · เงินออกที่ไม่ได้อยู่ใน plan'],[/^(.+) · plan (.+)$/,'$1 · plan $2'],
-[/^Mark paid: (.+)$/,'ทำว่าจ่ายแล้ว: $1'],[/^Undo paid: (.+)$/,'ยกเลิกจ่ายแล้ว: $1'],[/^Mark received: (.+)$/,'ทำว่าได้รับแล้ว: $1'],[/^Undo received: (.+)$/,'ยกเลิกได้รับแล้ว: $1'],[/^Edit (.+)$/,'แก้ไข $1'],[/^Found synced data from (.+)\. Use it on this device\? \(Cancel keeps this device's data and overwrites the synced copy\.\)$/,'พบข้อมูลที่ซิงก์ไว้เมื่อ $1 ใช้ข้อมูลนั้นในเครื่องนี้ไหม? (ยกเลิก = ใช้ข้อมูลเครื่องนี้แทนที่ข้อมูลบน GitHub)'],[/^Synced (.+)$/,'ซิงก์แล้ว $1'],[/^Actual (.+) · plan (.+)$/,'Actual $1 · plan $2'],[/^(\d+) transactions · see what you paid for →$/,'$1 รายการ · ดูว่าจ่ายค่าอะไร →'],[/^(\d+) of (\d+) lines included · bill month (.+)$/,'เลือก $1 จาก $2 รายการ · บิลเดือน $3'],[/^Use (.+) as the (.+) bill for (.+)$/,'ใช้ $1 เป็นยอดบิล $2 เดือน $3'],[/^(.+) · check the categories, then save$/,'$1 · เช็กหมวดแล้วกดบันทึก'],[/^Imported (\d+) transactions\.$/,'นำเข้า $1 รายการแล้ว'],[/^(\d+) transactions · (.+)$/,'$1 รายการ · $2'],[/^Include (.+)$/,'เลือก $1'],[/^Category for (.+)$/,'หมวดของ $1'],[/^of (.+) plan$/,'จาก plan $1'],[/^Paid amount for (.+)$/,'ยอดที่จ่าย $1'],[/^Received amount for (.+)$/,'ยอดที่ได้รับ $1'],
+[/^Mark paid: (.+)$/,'ทำว่าจ่ายแล้ว: $1'],[/^Undo paid: (.+)$/,'ยกเลิกจ่ายแล้ว: $1'],[/^Mark received: (.+)$/,'ทำว่าได้รับแล้ว: $1'],[/^Undo received: (.+)$/,'ยกเลิกได้รับแล้ว: $1'],[/^Edit (.+)$/,'แก้ไข $1'],[/^\+ (\d+) more months short · total (.+)$/,'+ อีก $1 เดือนที่ขาด · รวม $2'],[/^Found synced data from (.+)\. Use it on this device\? \(Cancel keeps this device's data and overwrites the synced copy\.\)$/,'พบข้อมูลที่ซิงก์ไว้เมื่อ $1 ใช้ข้อมูลนั้นในเครื่องนี้ไหม? (ยกเลิก = ใช้ข้อมูลเครื่องนี้แทนที่ข้อมูลบน GitHub)'],[/^Synced (.+)$/,'ซิงก์แล้ว $1'],[/^Actual (.+) · plan (.+)$/,'Actual $1 · plan $2'],[/^(\d+) transactions · see what you paid for →$/,'$1 รายการ · ดูว่าจ่ายค่าอะไร →'],[/^(\d+) of (\d+) lines included · bill month (.+)$/,'เลือก $1 จาก $2 รายการ · บิลเดือน $3'],[/^Use (.+) as the (.+) bill for (.+)$/,'ใช้ $1 เป็นยอดบิล $2 เดือน $3'],[/^(.+) · check the categories, then save$/,'$1 · เช็กหมวดแล้วกดบันทึก'],[/^Imported (\d+) transactions\.$/,'นำเข้า $1 รายการแล้ว'],[/^(\d+) transactions · (.+)$/,'$1 รายการ · $2'],[/^Include (.+)$/,'เลือก $1'],[/^Category for (.+)$/,'หมวดของ $1'],[/^of (.+) plan$/,'จาก plan $1'],[/^Paid amount for (.+)$/,'ยอดที่จ่าย $1'],[/^Received amount for (.+)$/,'ยอดที่ได้รับ $1'],
 [/^(.+) is coming in the next version\.$/,'$1 จะมาในเวอร์ชันถัดไป'],[/^(.+) marked paid\.$/,'$1 จ่ายแล้ว'],[/^(.+) marked received\.$/,'$1 ได้รับแล้ว'],[/^Added (.+) as paid\.$/,'เพิ่ม $1 เป็นจ่ายแล้ว'],
 [/^Delete "(.+)"\? Its logged amounts go too\.$/,'ลบ "$1"? ยอดที่บันทึกไว้จะหายด้วย'],[/^Clear all items and logged amounts\? Export a backup first if you want to keep them\.$/,'ล้างรายการและยอดทั้งหมด? Export สำรองก่อนถ้าอยากเก็บไว้'],[/^Replace your data with sample data\?$/,'แทนที่ข้อมูลด้วยข้อมูลตัวอย่าง?'],
 [/^(.+) short by (.+)$/,'$1 ขาด $2'],[/^ · set aside (.+)\/mo from now$/,' · กันไว้เดือนละ $1 ตั้งแต่ตอนนี้'],
